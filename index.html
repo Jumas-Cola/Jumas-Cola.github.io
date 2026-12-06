@@ -259,7 +259,7 @@
 </footer>
 
 <script>
-  /* Перцептрон: случайные входы, честный прямой проход w·x + b → y. */
+  /* Перцептрон: случайные входы и веса раз в секунду, честный проход w·x + b → y. */
   (function () {
     function rand() {
       var v = Math.random() * 2.4 - 1.2;
@@ -269,6 +269,8 @@
     function el(id) { return document.getElementById(id); }
     function fmt(v) { return (v < 0 ? '−' : '') + Math.abs(v).toFixed(2); }
     function pass() {
+      w1 = rand();
+      w2 = rand();
       var x1 = Math.random(), x2 = Math.random();
       var s = w1 * x1 + w2 * x2 + b;
       var y = s > 0 ? 1 : 0;
@@ -286,7 +288,7 @@
     }
     pass();
     if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
-      setInterval(pass, 900);
+      setInterval(pass, 1000);
     }
   })();
 </script>
