@@ -72,11 +72,16 @@
   .skills h4 { font-size:13px; letter-spacing:.08em; text-transform:uppercase; margin-bottom:8px; }
   .skills p { color:var(--soft); font-size:15px; }
 
-  /* Перцептрон — забавы ради: настоящий алгоритм обучения на canvas. */
+  /* Перцептрон — забавы ради: схема прямого прохода w·x + b → y. */
   .fig { margin-top:16px; }
-  .fig canvas { display:block; width:100%; max-width:280px; height:auto; }
-  .fig .readout { margin-top:8px; font-size:12px; color:var(--muted);
-                  font-variant-numeric:tabular-nums; }
+  .fig svg { display:block; width:100%; max-width:280px; height:auto; }
+  .fig .edge { stroke:var(--muted); stroke-opacity:.6; }
+  .fig .node { fill:var(--bg); stroke:var(--ink); stroke-width:1.5; }
+  .fig .lbl { fill:var(--muted); font-size:9px; font-family:inherit; }
+  .fig .val { fill:var(--ink); font-size:9px; font-weight:700; font-family:inherit;
+              font-variant-numeric:tabular-nums; }
+  .fig #po.on { fill:var(--ink); }
+  .fig #py.on { fill:var(--bg); }
 
   .contact p { font-size:19px; max-width:40ch; }
   .contact a { color:var(--ink); }
@@ -196,9 +201,26 @@
         <h4>LLM и ИИ-агенты</h4>
         <p>RAG, MCP-серверы, кодинг-агенты; боты генерации изображений и распознавания речи</p>
         <div class="fig">
-          <canvas id="perceptron" width="280" height="150" role="img"
-                  aria-label="Перцептрон учится разделять две кучки точек; прямая — граница решения"></canvas>
-          <p class="readout" id="perceptron-readout">w = (0.00, 0.00), b = 0.00</p>
+          <svg viewBox="0 0 280 150" role="img"
+               aria-label="Перцептрон: входы x₁ и x₂ с весами w₁ и w₂, нейрон суммирует со смещением b и выдаёт выход y">
+            <line id="pe1" class="edge" x1="49" y1="45" x2="136" y2="75"/>
+            <line id="pe2" class="edge" x1="49" y1="105" x2="136" y2="75"/>
+            <line class="edge" x1="164" y1="75" x2="240" y2="75" stroke-width="1.5"/>
+            <circle class="node" cx="40" cy="45" r="9"/>
+            <circle class="node" cx="40" cy="105" r="9"/>
+            <text class="lbl" x="40" y="48" text-anchor="middle">x₁</text>
+            <text class="lbl" x="40" y="108" text-anchor="middle">x₂</text>
+            <text class="val" id="pv1" x="40" y="66" text-anchor="middle">0.00</text>
+            <text class="val" id="pv2" x="40" y="126" text-anchor="middle">0.00</text>
+            <text class="lbl" id="pw1" x="92" y="52" text-anchor="middle">w₁ 0.00</text>
+            <text class="lbl" id="pw2" x="92" y="102" text-anchor="middle">w₂ 0.00</text>
+            <text class="lbl" id="pb" x="150" y="52" text-anchor="middle">b 0.00</text>
+            <circle class="node" cx="150" cy="75" r="14"/>
+            <text class="lbl" x="150" y="78" text-anchor="middle">Σ</text>
+            <text class="val" id="ps" x="150" y="102" text-anchor="middle">s 0.00</text>
+            <circle class="node" id="po" cx="250" cy="75" r="10"/>
+            <text class="val" id="py" x="250" y="78" text-anchor="middle">0</text>
+          </svg>
         </div>
       </div>
       <div>
@@ -237,138 +259,35 @@
 </footer>
 
 <script>
-  /* Перцептрон: честное обучение на разделимой выборке; canvas рисует точки и границу. */
+  /* Перцептрон: случайные входы, честный прямой проход w·x + b → y. */
   (function () {
-    var canvas = document.getElementById('perceptron');
-    if (!canvas) return;
-    var ctx = canvas.getContext('2d');
-    var W = 280, H = 150;
-    var dpr = window.devicePixelRatio || 1;
-    canvas.width = W * dpr;
-    canvas.height = H * dpr;
-    ctx.scale(dpr, dpr);
-    var readout = document.getElementById('perceptron-readout');
-    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var pts = [], w = [0, 0], b = 0, epoch = 0, done = false, raf = 0;
-
-    function gauss() { return (Math.random() + Math.random() + Math.random() - 1.5) / 1.5; }
-    function clamp(v) { return Math.min(0.98, Math.max(0.02, v)); }
-    var world = 1, idle = 0;
-    function seed() {
-      pts = [];
-      /* Случайный мир: наклон и разнесение разделимой пары, случайный разброс. */
-      var ang = Math.random() * Math.PI;
-      var dist = 0.16 + Math.random() * 0.14;
-      var spread = 0.10 + Math.random() * 0.08;
-      var centers = [[0.5 - Math.cos(ang) * dist, 0.5 - Math.sin(ang) * dist],
-                     [0.5 + Math.cos(ang) * dist, 0.5 + Math.sin(ang) * dist]];
-      for (var c = 0; c < 2; c++)
-        for (var i = 0; i < 12; i++)
-          pts.push({ x: clamp(centers[c][0] + gauss() * spread),
-                     y: clamp(centers[c][1] + gauss() * spread), k: c });
-      w = [0, 0]; b = 0; epoch = 0; done = false; idle = 0;
+    function rand() {
+      var v = Math.random() * 2.4 - 1.2;
+      return v < 0 ? v - 0.2 : v + 0.2;
     }
-    function train(p, lr) {
-      var y = p.k === 0 ? -1 : 1;
-      var s = w[0] * p.x + w[1] * p.y + b;
-      if (s * y > 0) return 0;
-      w[0] += lr * y * p.x;
-      w[1] += lr * y * p.y;
-      b += lr * y;
-      return 1;
+    var w1 = rand(), w2 = rand(), b = rand();
+    function el(id) { return document.getElementById(id); }
+    function fmt(v) { return (v < 0 ? '−' : '') + Math.abs(v).toFixed(2); }
+    function pass() {
+      var x1 = Math.random(), x2 = Math.random();
+      var s = w1 * x1 + w2 * x2 + b;
+      var y = s > 0 ? 1 : 0;
+      el('pv1').textContent = x1.toFixed(2);
+      el('pv2').textContent = x2.toFixed(2);
+      el('pw1').textContent = 'w₁ ' + fmt(w1);
+      el('pw2').textContent = 'w₂ ' + fmt(w2);
+      el('pb').textContent = 'b ' + fmt(b);
+      el('ps').textContent = 's ' + fmt(s);
+      el('py').textContent = y;
+      el('po').classList.toggle('on', y === 1);
+      el('py').classList.toggle('on', y === 1);
+      el('pe1').setAttribute('stroke-width', (0.75 + 2.5 * Math.min(1, Math.abs(w1) / 1.4)).toFixed(2));
+      el('pe2').setAttribute('stroke-width', (0.75 + 2.5 * Math.min(1, Math.abs(w2) / 1.4)).toFixed(2));
     }
-    function epochStep() {
-      var changed = 0;
-      for (var i = 0; i < pts.length; i++) changed += train(pts[i], 0.08);
-      epoch++;
-      if (!changed || epoch > 60) done = true;
+    pass();
+    if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+      setInterval(pass, 900);
     }
-    function draw() {
-      var cs = getComputedStyle(document.documentElement);
-      var ink = cs.getPropertyValue('--ink').trim() || '#111';
-      var muted = cs.getPropertyValue('--muted').trim() || '#666';
-      ctx.clearRect(0, 0, W, H);
-      /* Результат: полуплоскость положительного класса заштрихована. */
-      if (w[0] || w[1] || b) {
-        var A = w[0] * (H - 20), C = w[1] * (W - 20);
-        var D = -w[0] * 10 * (H - 20) - w[1] * 10 * (W - 20) + b * (W - 20) * (H - 20);
-        var sgn = function (X, Y) { return A * X + C * Y + D; };
-        var poly = [[0, 0], [W, 0], [W, H], [0, H]].filter(function (c) {
-          return sgn(c[0], c[1]) > 0;
-        });
-        if (Math.abs(A) > 1e-9) {
-          var x0 = -D / A, x1 = -(D + C * H) / A;
-          if (x0 >= 0 && x0 <= W) poly.push([x0, 0]);
-          if (x1 >= 0 && x1 <= W) poly.push([x1, H]);
-        }
-        if (Math.abs(C) > 1e-9) {
-          var y0 = -D / C, y1 = -(D + A * W) / C;
-          if (y0 >= 0 && y0 <= H) poly.push([0, y0]);
-          if (y1 >= 0 && y1 <= H) poly.push([W, y1]);
-        }
-        if (poly.length > 2) {
-          var cx = 0, cy = 0;
-          for (var q = 0; q < poly.length; q++) { cx += poly[q][0]; cy += poly[q][1]; }
-          cx /= poly.length; cy /= poly.length;
-          poly.sort(function (p1, p2) {
-            return Math.atan2(p1[1] - cy, p1[0] - cx) - Math.atan2(p2[1] - cy, p2[0] - cx);
-          });
-          ctx.save();
-          ctx.globalAlpha = 0.06;
-          ctx.fillStyle = ink;
-          ctx.beginPath();
-          ctx.moveTo(poly[0][0], poly[0][1]);
-          for (var r = 1; r < poly.length; r++) ctx.lineTo(poly[r][0], poly[r][1]);
-          ctx.fill();
-          ctx.restore();
-        }
-      }
-      for (var i = 0; i < pts.length; i++) {
-        var p = pts[i];
-        var x = 10 + p.x * (W - 20), y = 10 + p.y * (H - 20);
-        ctx.beginPath();
-        ctx.arc(x, y, 3, 0, Math.PI * 2);
-        if (p.k === 0) { ctx.fillStyle = ink; ctx.fill(); }
-        else { ctx.strokeStyle = ink; ctx.lineWidth = 1.2; ctx.stroke(); }
-      }
-      if (w[0] || w[1] || b) {
-        ctx.strokeStyle = muted;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        if (Math.abs(w[1]) > 1e-6) {
-          ctx.moveTo(10, 10 + (-(w[0] * 0 + b) / w[1]) * (H - 20));
-          ctx.lineTo(10 + (W - 20), 10 + (-(w[0] * 1 + b) / w[1]) * (H - 20));
-        } else {
-          var xv = 10 + (-b / w[0]) * (W - 20);
-          ctx.moveTo(xv, 10);
-          ctx.lineTo(xv, 10 + (H - 20));
-        }
-        ctx.stroke();
-      }
-      readout.textContent = 'w = (' + w[0].toFixed(2) + ', ' + w[1].toFixed(2) + '), b = ' +
-        b.toFixed(2);
-    }
-    function loop() {
-      if (done) {
-        /* Сходимость: секунда паузы — и новый случайный мир. */
-        idle++;
-        if (idle > 45) { world++; seed(); }
-      } else {
-        epochStep();
-      }
-      draw();
-      raf = requestAnimationFrame(loop);
-    }
-    function restart() {
-      cancelAnimationFrame(raf);
-      world = 1;
-      seed();
-      if (reduce) { while (!done) epochStep(); draw(); return; }
-      loop();
-    }
-    new MutationObserver(draw).observe(document.documentElement,
-      { attributes: true, attributeFilter: ['data-theme'] });
-    restart();
   })();
 </script>
 
