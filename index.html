@@ -77,19 +77,6 @@
   .fig canvas { display:block; width:100%; max-width:280px; height:auto; }
   .fig .readout { margin-top:8px; font-size:12px; color:var(--muted);
                   font-variant-numeric:tabular-nums; }
-  .fig .cap { margin-top:6px; font-size:12px; letter-spacing:.06em; text-transform:uppercase;
-              color:var(--muted); }
-  .fig-btn { margin-top:10px; padding:4px 10px; font-family:inherit; font-size:12px;
-             letter-spacing:.08em; text-transform:uppercase; background:none; cursor:pointer;
-             border:1px solid var(--line); border-radius:4px; color:var(--ink); }
-  .fig-btn:hover { border-color:var(--ink); }
-  .fig details { margin-top:10px; }
-  .fig summary { font-size:12px; letter-spacing:.08em; text-transform:uppercase;
-                 color:var(--muted); cursor:pointer; }
-  .fig summary:hover { color:var(--ink); }
-  .fig pre { margin-top:8px; padding:10px 12px; overflow-x:auto; border:1px solid var(--line);
-             border-radius:4px; font:11px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-             color:var(--soft); }
 
   .contact p { font-size:19px; max-width:40ch; }
   .contact a { color:var(--ink); }
@@ -212,22 +199,6 @@
           <canvas id="perceptron" width="280" height="150" role="img"
                   aria-label="Перцептрон учится разделять две кучки точек; прямая — граница решения"></canvas>
           <p class="readout" id="perceptron-readout">w = (0.00, 0.00), b = 0.00</p>
-          <button class="fig-btn" id="perceptron-restart" type="button">заново</button>
-          <p class="cap">Перцептрон учится в реальном времени; каждый мир — новая случайная выборка</p>
-          <details>
-            <summary>код ядра</summary>
-            <pre>// перцептрон Розенблатта: один проход по точке с ошибкой
-function train(p, w, b, lr) {
-  var y = p.k === 0 ? -1 : 1;              // правильный ответ
-  var s = w[0] * p.x + w[1] * p.y + b;     // взвешенная сумма
-  if (s * y &gt; 0) return 0;              // ошиблись — correcting
-  w[0] += lr * y * p.x;
-  w[1] += lr * y * p.y;
-  b   += lr * y;
-  return 1;
-}
-// после сходимости мир точек генерируется заново</pre>
-          </details>
         </div>
       </div>
       <div>
@@ -317,6 +288,41 @@ function train(p, w, b, lr) {
       var ink = cs.getPropertyValue('--ink').trim() || '#111';
       var muted = cs.getPropertyValue('--muted').trim() || '#666';
       ctx.clearRect(0, 0, W, H);
+      /* Результат: полуплоскость положительного класса заштрихована. */
+      if (w[0] || w[1] || b) {
+        var A = w[0] * (H - 20), C = w[1] * (W - 20);
+        var D = -w[0] * 10 * (H - 20) - w[1] * 10 * (W - 20) + b * (W - 20) * (H - 20);
+        var sgn = function (X, Y) { return A * X + C * Y + D; };
+        var poly = [[0, 0], [W, 0], [W, H], [0, H]].filter(function (c) {
+          return sgn(c[0], c[1]) > 0;
+        });
+        if (Math.abs(A) > 1e-9) {
+          var x0 = -D / A, x1 = -(D + C * H) / A;
+          if (x0 >= 0 && x0 <= W) poly.push([x0, 0]);
+          if (x1 >= 0 && x1 <= W) poly.push([x1, H]);
+        }
+        if (Math.abs(C) > 1e-9) {
+          var y0 = -D / C, y1 = -(D + A * W) / C;
+          if (y0 >= 0 && y0 <= H) poly.push([0, y0]);
+          if (y1 >= 0 && y1 <= H) poly.push([W, y1]);
+        }
+        if (poly.length > 2) {
+          var cx = 0, cy = 0;
+          for (var q = 0; q < poly.length; q++) { cx += poly[q][0]; cy += poly[q][1]; }
+          cx /= poly.length; cy /= poly.length;
+          poly.sort(function (p1, p2) {
+            return Math.atan2(p1[1] - cy, p1[0] - cx) - Math.atan2(p2[1] - cy, p2[0] - cx);
+          });
+          ctx.save();
+          ctx.globalAlpha = 0.06;
+          ctx.fillStyle = ink;
+          ctx.beginPath();
+          ctx.moveTo(poly[0][0], poly[0][1]);
+          for (var r = 1; r < poly.length; r++) ctx.lineTo(poly[r][0], poly[r][1]);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
       for (var i = 0; i < pts.length; i++) {
         var p = pts[i];
         var x = 10 + p.x * (W - 20), y = 10 + p.y * (H - 20);
@@ -340,7 +346,7 @@ function train(p, w, b, lr) {
         ctx.stroke();
       }
       readout.textContent = 'w = (' + w[0].toFixed(2) + ', ' + w[1].toFixed(2) + '), b = ' +
-        b.toFixed(2) + ' · мир ' + world + ' · эпоха ' + epoch;
+        b.toFixed(2);
     }
     function loop() {
       if (done) {
@@ -360,7 +366,6 @@ function train(p, w, b, lr) {
       if (reduce) { while (!done) epochStep(); draw(); return; }
       loop();
     }
-    document.getElementById('perceptron-restart').addEventListener('click', restart);
     new MutationObserver(draw).observe(document.documentElement,
       { attributes: true, attributeFilter: ['data-theme'] });
     restart();
